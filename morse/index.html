@@ -124,6 +124,10 @@ table{border-collapse:collapse;font-size:14px;margin-top:8px}td{padding:2px 10px
   <label for="roi"><span class="lab">Größe Messfenster <output id="roiV">24 px</output></span></label>
   <input type="range" id="roi" min="6" max="120" step="2" value="24">
 
+  <label for="fps"><span class="lab">Bildrate begrenzen <output id="fpsV">30 fps</output></span></label>
+  <input type="range" id="fps" min="5" max="60" step="1" value="30">
+  <p class="small" id="fpsMsg">Die Kamera wird auf diese Bildrate eingestellt. Liefert sie trotzdem mehr Bilder, werden die überzähligen verworfen.</p>
+
   <h2 class="sub">Referenz und Schwellen</h2>
   <p class="small">Vor dem Senden „Referenzieren &amp; Empfang löschen“ drücken. Die Seite löscht den empfangenen Text und misst die Helligkeit (Mittelwert der letzten 0,5 s). Mit dem Schalter gibst du an, ob die LED dabei aus oder ein ist.</p>
   <div class="stats">
@@ -199,7 +203,7 @@ const dec=makeDecoder({T:unit(),onPulse:p=>{
 }});
 
 // Einstellungen merken
-const KEYS=["unit","roi","marg"];
+const KEYS=["unit","roi","marg","fps"];
 try{const s=JSON.parse(localStorage.getItem("morseLED_v3")||"{}");KEYS.forEach(k=>{if(s[k]!=null)$(k).value=s[k]});
  if(s.roiPos)roi=s.roiPos;if(s.ref&&"v" in s.ref)ref=s.ref;if(s.refLed)document.querySelector('input[name=refLed][value="'+(s.refLed==="on"?"on":"off")+'"]').checked=true;}catch(e){}
 const save=()=>{try{const s={roiPos:roi,ref,refLed:refLed()};KEYS.forEach(k=>s[k]=+$(k).value);localStorage.setItem("morseLED_v3",JSON.stringify(s))}catch(e){}};
@@ -226,6 +230,21 @@ $("refB").onclick=referenceAndClear;
 document.querySelectorAll("input[name=refLed]").forEach(r=>r.addEventListener("change",()=>{save();
  if(ref.v!=null&&ref.led!==refLed())$("refMsg").innerHTML='<span class="err">Schalter geändert. Bitte neu referenzieren.</span>';}));
 ["unit","marg"].forEach(k=>$(k).addEventListener("input",syncUI));
+// Bildrate: Kamera per Constraint begrenzen, zusätzlich in Software drosseln
+const fpsLim=()=>+$("fps").value;
+let lastStep=-1e9;
+function updFps(){
+ $("fpsV").textContent=fpsLim()+" fps";
+ const per=fpsLim()*unit()/1000;
+ $("fpsMsg").innerHTML=per<3?'<span class="err">Nur '+per.toFixed(1)+' Bilder pro Punkt. Für eine sichere Erkennung mindestens 3: Bildrate erhöhen oder Zeiteinheit verlängern.</span>'
+  :"Die Kamera wird auf diese Bildrate eingestellt. Liefert sie mehr Bilder, werden die überzähligen verworfen. Aktuell "+per.toFixed(1)+" Bilder pro Punkt.";
+}
+function applyFps(){if(!stream)return;const tr=stream.getVideoTracks()[0];
+ if(tr&&tr.applyConstraints)tr.applyConstraints({frameRate:{ideal:fpsLim(),max:fpsLim()}}).catch(()=>{});}
+$("fps").addEventListener("input",()=>{updFps();save();});
+$("fps").addEventListener("change",applyFps);
+$("unit").addEventListener("input",updFps);
+updFps();
 $("roi").addEventListener("input",()=>{syncUI();clearRef("Messfenster geändert. Bitte neu referenzieren.");});
 $("uMinus").onclick=()=>{$("unit").stepDown();syncUI();};$("uPlus").onclick=()=>{$("unit").stepUp();syncUI();};
 syncUI();
@@ -244,9 +263,9 @@ async function start(){
   $("msg").innerHTML='<span class="err">Kein Kamerazugriff möglich.</span> Die Seite muss über https:// oder http://localhost geöffnet werden (oder lokal als Datei in Chrome/Edge).';return;}
  stop();
  const id=$("dev").value;
- const c={audio:false,video:id?{deviceId:{exact:id},frameRate:{ideal:60}}:{facingMode:{ideal:"environment"},frameRate:{ideal:60},width:{ideal:1280}}};
+ const c={audio:false,video:id?{deviceId:{exact:id},frameRate:{ideal:fpsLim()}}:{facingMode:{ideal:"environment"},frameRate:{ideal:fpsLim()},width:{ideal:1280}}};
  try{stream=await navigator.mediaDevices.getUserMedia(c);}catch(e){$("msg").innerHTML='<span class="err">Kamera verweigert oder nicht gefunden:</span> '+String(e.message||e.name).replace(/</g,"&lt;");return;}
- vid.srcObject=stream;await vid.play();running=true;$("hint").hidden=true;
+ vid.srcObject=stream;applyFps();await vid.play();running=true;$("hint").hidden=true;
  $("start").disabled=true;$("stop").disabled=false;$("find").disabled=false;$("refB").disabled=false;
  listDevices();loop();
 }
@@ -298,9 +317,11 @@ function step(t){
  $("sFps").textContent=frames.length;
  drawOverlay();drawTrace(t,th);
 }
+function tick(){const t=performance.now();
+ if(vid.videoWidth&&t-lastStep>=0.85*1000/fpsLim()){lastStep=t;step(t);}}
 function loop(){if(!running)return;
- if("requestVideoFrameCallback" in vid)vid.requestVideoFrameCallback(()=>{if(running){if(vid.videoWidth)step(performance.now());loop();}});
- else requestAnimationFrame(()=>{if(running){if(vid.videoWidth)step(performance.now());loop();}});}
+ if("requestVideoFrameCallback" in vid)vid.requestVideoFrameCallback(()=>{if(running){tick();loop();}});
+ else requestAnimationFrame(()=>{if(running){tick();loop();}});}
 
 function fit(c){const r=c.getBoundingClientRect(),d=devicePixelRatio||1;
  if(c.width!==Math.round(r.width*d)||c.height!==Math.round(r.height*d)){c.width=Math.round(r.width*d);c.height=Math.round(r.height*d);}
