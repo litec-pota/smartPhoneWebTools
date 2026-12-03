@@ -27,7 +27,7 @@ main{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:18px;
 @media(max-width:860px){main{grid-template-columns:minmax(0,1fr)}}
 .card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px}
 .cam{position:relative;background:#000;border-radius:10px;overflow:hidden;aspect-ratio:4/3;cursor:crosshair}
-.cam video,.cam canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+.cam video,.cam canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 .cam .hint{position:absolute;inset:0;display:grid;place-items:center;color:#cfd8dc;text-align:center;padding:20px;font-size:15px}
 .cam .hint[hidden]{display:none}
 .trace{position:relative;height:150px;margin-top:12px;border:1px solid var(--line);border-radius:8px;overflow:hidden}
@@ -274,17 +274,25 @@ function stop(){running=false;if(stream)stream.getTracks().forEach(t=>t.stop());
 $("start").onclick=start;$("stop").onclick=stop;
 $("dev").onchange=()=>{clearRef("Kamera gewechselt. Bitte neu referenzieren.");if(running)start();};
 
-// Bildposition -> Videokoordinaten (object-fit: contain berücksichtigen)
+// Bildposition -> Videokoordinaten. Das Vorschaufeld ist immer quer (4:3); ein Hochformat-Bild
+// (Handy aufrecht) wird mittig auf Querformat zugeschnitten (object-fit: cover).
 function geom(){const r=cam.getBoundingClientRect(),vw=vid.videoWidth||4,vh=vid.videoHeight||3;
- const s=Math.min(r.width/vw,r.height/vh);return{r,s,ox:(r.width-vw*s)/2,oy:(r.height-vh*s)/2,vw,vh};}
+ const s=Math.max(r.width/vw,r.height/vh);return{r,s,ox:(r.width-vw*s)/2,oy:(r.height-vh*s)/2,vw,vh};}
+// Sichtbarer Bildausschnitt in normierten Videokoordinaten (0..1)
+function vis(){const g=geom();const x0=-g.ox/(g.vw*g.s),y0=-g.oy/(g.vh*g.s);return{x0,y0,x1:1-x0,y1:1-y0};}
+function keepRoiVisible(){if(!vid.videoWidth)return;const v=vis();
+ if(roi.x<v.x0||roi.x>v.x1||roi.y<v.y0||roi.y>v.y1){roi={x:.5,y:.5};clearRef("Messfenster lag außerhalb des Bildausschnitts und wurde in die Mitte gesetzt. Bitte neu referenzieren.");}}
+vid.addEventListener("loadedmetadata",keepRoiVisible);vid.addEventListener("resize",keepRoiVisible);
+window.addEventListener("resize",keepRoiVisible);
 cam.addEventListener("pointerdown",e=>{if(!running)return;const g=geom();
  const x=(e.clientX-g.r.left-g.ox)/(g.vw*g.s),y=(e.clientY-g.r.top-g.oy)/(g.vh*g.s);
  if(x>=0&&x<=1&&y>=0&&y<=1){roi={x,y};samples=[];clearRef("Messfenster verschoben. Bitte neu referenzieren.");}});
 
-$("find").onclick=()=>{const w=160,h=Math.round(160*vid.videoHeight/vid.videoWidth)||120;
- work.width=w;work.height=h;wctx.drawImage(vid,0,0,w,h);const p=wctx.getImageData(0,0,w,h).data;
- let best=-1,bi=0;for(let i=0;i<p.length;i+=4){const v=p[i]+p[i+1]+p[i+2];if(v>best){best=v;bi=i/4;}}
- roi={x:((bi%w)+.5)/w,y:(Math.floor(bi/w)+.5)/h};samples=[];clearRef("Messfenster verschoben. Bitte neu referenzieren.");};
+$("find").onclick=()=>{const v=vis(),VW=vid.videoWidth,VH=vid.videoHeight; // nur im sichtbaren Ausschnitt suchen
+ const sx=v.x0*VW,sy=v.y0*VH,sw=(v.x1-v.x0)*VW,sh=(v.y1-v.y0)*VH,w=160,h=Math.max(1,Math.round(160*sh/sw));
+ work.width=w;work.height=h;wctx.drawImage(vid,sx,sy,sw,sh,0,0,w,h);const p=wctx.getImageData(0,0,w,h).data;
+ let best=-1,bi=0;for(let i=0;i<p.length;i+=4){const q=p[i]+p[i+1]+p[i+2];if(q>best){best=q;bi=i/4;}}
+ roi={x:v.x0+((bi%w)+.5)/w*(v.x1-v.x0),y:v.y0+(Math.floor(bi/w)+.5)/h*(v.y1-v.y0)};samples=[];clearRef("Messfenster verschoben. Bitte neu referenzieren.");};
 
 function measure(){const vw=vid.videoWidth,vh=vid.videoHeight,s=+$("roi").value;
  const sx=Math.max(0,Math.min(vw-s,Math.round(roi.x*vw-s/2))),sy=Math.max(0,Math.min(vh-s,Math.round(roi.y*vh-s/2)));
