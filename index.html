@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Smartphone Web Tools</title>
+<meta name="description" content="Kleine Werkzeuge für Smartphone und Labor, die direkt im Browser laufen.">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500;600&family=IBM+Plex+Sans:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: sachlich, werkstattartig, für Schüler im Labor
+   IDEA: eine Werkzeugtafel, jedes Tool eine beschriftete Karte
+   PICTURE: Smartphone-Silhouette mit blinkender LED als Kopfbild
+   COLOUR/TYPE: wie die Tools selbst: Grau-Weiß / Graphit, LED-Rot als Akzent; IBM Plex
+   LAYOUT: Kopfband, darunter Karten-Raster (1 Spalte am Handy) */
+:root{color-scheme:light dark;
+ --bg:light-dark(#eef1ee,#111518);--panel:light-dark(#ffffff,#1a2025);--ink:light-dark(#152027,#e6ecef);
+ --muted:light-dark(#5b6870,#93a1a9);--line:light-dark(#d5dcd8,#2c363d);--led:#e5332a}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "IBM Plex Sans",system-ui,sans-serif;overflow-x:clip}
+.wrap{max-width:1100px;margin:0 auto;padding:0 max(4vw,16px)}
+header{background:var(--panel);border-bottom:1px solid var(--line)}
+.hero{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:24px;align-items:center;padding:clamp(28px,5vw,56px) 0}
+h1{font-size:clamp(32px,6vw,52px);line-height:1.05;margin:0 0 12px;text-wrap:balance}
+.hero p{margin:0;color:var(--muted);max-width:52ch;font-size:17px}
+.hero svg{width:100%;max-height:240px}
+@media(max-width:640px){.hero{grid-template-columns:minmax(0,1fr)}.hero svg{max-height:150px;order:-1}}
+.blink{animation:blink 2.4s steps(1) infinite}
+@keyframes blink{0%,8%{opacity:1}4%,12%,30%{opacity:.15}16%,26%{opacity:1}}
+@media(prefers-reduced-motion:reduce){.blink{animation:none}}
+.search{margin:28px 0 14px}
+.search input{width:100%;font:inherit;font-size:16px;min-height:48px;padding:0 16px;border-radius:10px;border:1px solid var(--line);background:var(--panel);color:var(--ink)}
+.search input:focus-visible,a:focus-visible{outline:3px solid var(--led);outline-offset:2px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));gap:14px;padding-bottom:40px}
+.tool{display:flex;gap:14px;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px;color:inherit;text-decoration:none;transition:border-color .15s,transform .15s}
+a.tool:hover{border-color:var(--led);transform:translateY(-2px)}
+.tool .ic{flex:none;width:52px;height:52px;border-radius:10px;background:light-dark(#f1f4f2,#12171b);border:1px solid var(--line);display:grid;place-items:center}
+.tool h2{font-size:18px;margin:0 0 4px}
+.tool p{margin:0;color:var(--muted);font-size:15px}
+.tags{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.tags span{font-size:13px;padding:1px 8px;border-radius:99px;border:1px solid var(--line);color:var(--muted)}
+.tool.soon{opacity:.6;border-style:dashed}
+.empty{color:var(--muted);grid-column:1/-1}
+footer{border-top:1px solid var(--line);padding:18px 0 28px;color:var(--muted);font-size:14px}
+footer p{margin:4px 0}
+</style>
+</head>
+<body>
+<header>
+ <div class="wrap hero">
+  <div>
+   <h1>Smartphone Web Tools</h1>
+   <p>Kleine Werkzeuge für Unterricht und Labor. Sie laufen direkt im Browser am Handy oder PC, ohne Installation und ohne Anmeldung.</p>
+  </div>
+  <svg viewBox="0 0 300 220" role="img" aria-label="Smartphone, das eine blinkende LED filmt">
+   <rect x="196" y="78" width="70" height="44" rx="6" fill="#3a4349"/>
+   <rect x="204" y="86" width="54" height="28" rx="3" fill="#2a3136"/>
+   <circle cx="231" cy="100" r="9" fill="#5a1512"/>
+   <circle class="blink" cx="231" cy="100" r="9" fill="#e5332a"/>
+   <circle class="blink" cx="231" cy="100" r="20" fill="#e5332a" opacity=".25"/>
+   <path d="M150 100 L196 92 M150 100 L196 108" stroke="currentColor" stroke-opacity=".25" stroke-dasharray="4 4"/>
+   <rect x="62" y="20" width="96" height="180" rx="16" fill="currentColor" opacity=".9"/>
+   <rect x="70" y="34" width="80" height="150" rx="6" fill="var(--panel)"/>
+   <rect x="78" y="46" width="64" height="48" rx="4" fill="#1b2227"/>
+   <rect x="102" y="62" width="16" height="16" fill="none" stroke="#e5332a" stroke-width="2"/>
+   <text x="110" y="124" text-anchor="middle" font-family="IBM Plex Mono,monospace" font-size="15" font-weight="600" fill="currentColor">·–··</text>
+   <text x="110" y="150" text-anchor="middle" font-family="IBM Plex Mono,monospace" font-size="17" font-weight="600" fill="currentColor">SPS</text>
+  </svg>
+ </div>
+</header>
+
+<main class="wrap">
+ <div class="search"><input id="q" type="search" placeholder="Tool suchen …" aria-label="Tool suchen"></div>
+ <div class="grid" id="grid"></div>
+</main>
+
+<footer>
+ <div class="wrap">
+  <p>Kamera und Mikrofon werden nur lokal im Browser ausgewertet. Es werden keine Daten übertragen.</p>
+  <p>Hinweis: Tools mit Kamera brauchen HTTPS. Auf GitHub Pages ist das automatisch erfüllt.</p>
+ </div>
+</footer>
+
+<script>
+{
+// Neue Tools hier eintragen: Ordner im Repo anlegen (mit index.html) und eine Zeile ergänzen.
+// icon: "led", "wave", "grid" oder "tool"; soon:true zeigt eine Platzhalterkarte ohne Link.
+const TOOLS=[
+ {name:"LED-Morse-Decoder",url:"morse/",icon:"led",
+  text:"Erkennt eine blinkende LED mit der Kamera und dekodiert die Blinksignale als Morsecode. Zeiteinheit 100–1000 ms einstellbar.",
+  tags:["Kamera","SPS","Morse"]},
+ {name:"Weitere Tools folgen",icon:"tool",soon:true,text:"Hier erscheinen neue Werkzeuge, sobald sie im Repository liegen.",tags:[]}
+];
+
+const ICONS={
+ led:'<svg width="30" height="30" viewBox="0 0 30 30"><circle cx="15" cy="13" r="7" fill="#e5332a"/><circle cx="15" cy="13" r="12" fill="#e5332a" opacity=".2"/><path d="M12 21v6M18 21v6" stroke="currentColor" stroke-width="2"/></svg>',
+ wave:'<svg width="30" height="30" viewBox="0 0 30 30"><path d="M2 15h5l3-9 5 18 4-12 3 6h6" fill="none" stroke="#e5332a" stroke-width="2.4" stroke-linejoin="round"/></svg>',
+ grid:'<svg width="30" height="30" viewBox="0 0 30 30"><path d="M4 4h9v9H4zM17 4h9v9h-9zM4 17h9v9H4zM17 17h9v9h-9z" fill="none" stroke="#e5332a" stroke-width="2.2"/></svg>',
+ tool:'<svg width="30" height="30" viewBox="0 0 30 30"><path d="M6 24l10-10M18 4a6 6 0 0 0-3 9l-1 1 2 2 1-1a6 6 0 0 0 9-3l-4 1-3-3z" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/></svg>'
+};
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const card=t=>{
+ const inner='<div class="ic">'+(ICONS[t.icon]||ICONS.tool)+'</div><div><h2>'+esc(t.name)+'</h2><p>'+esc(t.text)+'</p>'+
+  (t.tags.length?'<div class="tags">'+t.tags.map(g=>'<span>'+esc(g)+'</span>').join("")+'</div>':"")+'</div>';
+ return t.soon?'<div class="tool soon">'+inner+'</div>':'<a class="tool" href="'+esc(t.url)+'">'+inner+'</a>';
+};
+const render=()=>{
+ const q=document.getElementById("q").value.trim().toLowerCase();
+ const list=TOOLS.filter(t=>!q||(t.name+" "+t.text+" "+t.tags.join(" ")).toLowerCase().includes(q));
+ document.getElementById("grid").innerHTML=list.length?list.map(card).join(""):'<p class="empty">Kein Tool gefunden.</p>';
+};
+document.getElementById("q").addEventListener("input",render);
+render();
+}
+</script>
+</body>
+</html>

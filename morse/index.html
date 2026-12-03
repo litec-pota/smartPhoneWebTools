@@ -1,0 +1,279 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>LED-Morse-Decoder</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500;600&family=IBM+Plex+Sans:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: sachliches Laborinstrument, ruhig und präzise
+   IDEA: ein Messgerät neben dem Versuchsaufbau, Kamera als Sensor, Morse als Klartext
+   PICTURE: Live-Kamerabild mit Messfenster, darunter Helligkeitsverlauf mit Schwelle
+   COLOUR/TYPE: helles Grau-Weiß bzw. Nacht-Graphit, LED-Rot als einziger Akzent; IBM Plex
+   LAYOUT: Kamera + Verlauf links, Einstellungen + Klartext rechts; unter 860px gestapelt */
+:root{color-scheme:light dark;
+ --bg:light-dark(#eef1ee,#111518);--panel:light-dark(#ffffff,#1a2025);--ink:light-dark(#152027,#e6ecef);
+ --muted:light-dark(#5b6870,#93a1a9);--line:light-dark(#d5dcd8,#2c363d);--led:#e5332a;--ok:light-dark(#1f7a5a,#4cc38f)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "IBM Plex Sans",system-ui,sans-serif}
+header{padding:20px max(4vw,16px) 8px;display:flex;flex-wrap:wrap;align-items:baseline;gap:8px 20px}
+h1{font-size:clamp(26px,4vw,38px);line-height:1.05;margin:0;font-weight:700}
+header p{margin:0;color:var(--muted)}
+.back{flex-basis:100%;color:var(--muted);text-decoration:none;font-weight:600;min-height:32px;display:inline-flex;align-items:center}
+.back:hover{color:var(--ink)}
+main{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:18px;padding:12px max(4vw,16px) 32px;max-width:1300px}
+@media(max-width:860px){main{grid-template-columns:minmax(0,1fr)}}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px}
+.cam{position:relative;background:#000;border-radius:10px;overflow:hidden;aspect-ratio:4/3;cursor:crosshair}
+.cam video,.cam canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+.cam .hint{position:absolute;inset:0;display:grid;place-items:center;color:#cfd8dc;text-align:center;padding:20px;font-size:15px}
+.trace{position:relative;height:150px;margin-top:12px;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.trace canvas{position:absolute;inset:0;width:100%;height:100%}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:12px}
+button,select{font:inherit;font-size:16px;min-height:44px;padding:0 16px;border-radius:8px;border:1px solid var(--line);background:var(--panel);color:var(--ink);cursor:pointer}
+button.pri{background:var(--ink);color:var(--panel);border-color:var(--ink);font-weight:600}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid var(--led);outline-offset:2px}
+select{max-width:100%}
+label{display:block;font-weight:600;margin-top:14px}
+.lab{display:flex;justify-content:space-between;gap:10px}
+.lab output{font-family:"IBM Plex Mono",monospace;font-weight:600}
+input[type=range]{width:100%;height:32px;accent-color:var(--led)}
+.chk{display:flex;gap:10px;align-items:center;font-weight:400;margin-top:10px}
+.chk input{width:20px;height:20px;accent-color:var(--led)}
+.small{font-size:14px;color:var(--muted);margin:4px 0 0}
+.state{display:flex;align-items:center;gap:12px;margin-top:4px}
+.dot{width:26px;height:26px;border-radius:50%;background:#3a4349;box-shadow:inset 0 -3px 0 rgba(0,0,0,.3);flex:none;transition:background .05s}
+.dot.on{background:var(--led);box-shadow:0 0 14px var(--led),inset 0 -3px 0 rgba(0,0,0,.25)}
+.sym{font:600 28px/1 "IBM Plex Mono",monospace;letter-spacing:2px;min-height:28px}
+.out{font:600 clamp(24px,3.4vw,34px)/1.25 "IBM Plex Mono",monospace;min-height:120px;padding:12px;border-radius:8px;background:light-dark(#f4f6f4,#12171b);border:1px solid var(--line);white-space:pre-wrap;overflow-wrap:anywhere}
+.out:empty::before{content:"Noch nichts dekodiert";color:var(--muted);font-weight:500;font-size:16px;font-family:"IBM Plex Sans",sans-serif}
+h2{font-size:18px;margin:0 0 4px}
+.log{font:14px/1.5 "IBM Plex Mono",monospace;max-height:150px;overflow:auto;color:var(--muted);margin-top:8px}
+.stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:10px}
+.stats div{border:1px solid var(--line);border-radius:8px;padding:6px 10px}
+.stats b{display:block;font:600 18px "IBM Plex Mono",monospace;white-space:nowrap}
+.stats span{font-size:13px;color:var(--muted)}
+details{margin-top:14px}summary{cursor:pointer;font-weight:600}
+table{border-collapse:collapse;font-size:14px;margin-top:8px}td{padding:2px 10px 2px 0}td:nth-child(2){font-family:"IBM Plex Mono",monospace}
+.err{color:var(--led);font-weight:600}
+</style>
+</head>
+<body>
+<header>
+ <a class="back" href="../">← Alle Tools</a>
+ <h1>LED-Morse-Decoder</h1>
+ <p>Kamera auf die LED richten, ins Bild tippen um das Messfenster zu setzen.</p>
+</header>
+<main>
+ <section class="card">
+  <div class="cam" id="cam">
+   <video id="vid" playsinline muted></video>
+   <canvas id="ov"></canvas>
+   <div class="hint" id="hint">Kamera ist aus. Auf „Kamera starten“ drücken.</div>
+  </div>
+  <div class="row">
+   <button class="pri" id="start">Kamera starten</button>
+   <button id="stop" disabled>Stopp</button>
+   <select id="dev" aria-label="Kamera wählen"><option value="">Standardkamera</option></select>
+   <button id="find" disabled>Hellsten Punkt suchen</button>
+  </div>
+  <p class="small" id="msg"></p>
+  <div class="trace"><canvas id="tr"></canvas></div>
+  <p class="small">Helligkeit im Messfenster (letzte 8 s), gestrichelt die Schaltschwelle, rot hinterlegt = LED als „an“ erkannt.</p>
+ </section>
+
+ <section class="card">
+  <h2>Signal</h2>
+  <div class="state"><div class="dot" id="dot"></div><div class="sym" id="sym"></div></div>
+  <div class="out" id="out" aria-live="polite"></div>
+  <div class="row">
+   <button id="clear">Text löschen</button>
+   <button id="copy">Kopieren</button>
+  </div>
+
+  <label for="unit"><span class="lab">Zeiteinheit (Punktlänge) <output id="unitV">200 ms</output></span></label>
+  <input type="range" id="unit" min="100" max="1000" step="10" value="200">
+  <p class="small">Punkt = 1 Einheit, Strich = 3, Pause im Zeichen = 1, zwischen Buchstaben = 3, zwischen Wörtern = 7. Grenzen: ab 2 Einheiten Strich bzw. Buchstabenende, ab 5 Einheiten Wortende.</p>
+
+  <div class="stats">
+   <div><b id="sDot">–</b><span>Punkt gemessen</span></div>
+   <div><b id="sDash">–</b><span>Strich gemessen</span></div>
+   <div><b id="sFps">–</b><span>Bilder/s</span></div>
+  </div>
+
+  <label for="roi"><span class="lab">Größe Messfenster <output id="roiV">24 px</output></span></label>
+  <input type="range" id="roi" min="6" max="120" step="2" value="24">
+
+  <label class="chk"><input type="checkbox" id="auto" checked> Schwelle automatisch (Mitte aus Min/Max)</label>
+  <label for="thr"><span class="lab">Manuelle Schwelle <output id="thrV">128</output></span></label>
+  <input type="range" id="thr" min="0" max="255" value="128" disabled>
+  <label class="chk"><input type="checkbox" id="inv"> Invertiert (LED aus = Signal)</label>
+
+  <details>
+   <summary>Protokoll der Impulse</summary>
+   <div class="log" id="log"></div>
+  </details>
+  <details>
+   <summary>Morse-Tabelle</summary>
+   <div class="scroll"><table id="tab"></table></div>
+  </details>
+ </section>
+</main>
+
+<script id="decoder">
+const MORSE={".-":"A","-...":"B","-.-.":"C","-..":"D",".":"E","..-.":"F","--.":"G","....":"H","..":"I",".---":"J","-.-":"K",".-..":"L","--":"M","-.":"N","---":"O",".--.":"P","--.-":"Q",".-.":"R","...":"S","-":"T","..-":"U","...-":"V",".--":"W","-..-":"X","-.--":"Y","--..":"Z",
+"-----":"0",".----":"1","..---":"2","...--":"3","....-":"4",".....":"5","-....":"6","--...":"7","---..":"8","----.":"9",
+".-.-.-":".","--..--":",","..--..":"?",".----.":"'","-.-.--":"!","-..-.":"/","-.--.":"(","-.--.-":")",".-...":"&","---...":":","-.-.-.":";","-...-":"=",".-.-.":"+","-....-":"-","..--.-":"_",".-..-.":"\"","...-..-":"$",".--.-.":"@",
+".-.-":"Ä","---.":"Ö","..--":"Ü","...--..":"ß","...-.-":"<SK>","........":"<FEHLER>"};
+
+// Reiner Dekoder: bekommt Zeitstempel (ms) und Ein/Aus-Zustand, liefert Text.
+function makeDecoder(opts){
+ const d={T:opts.T||200,state:false,since:null,symbols:"",text:"",flushed:true,wordPending:false,onPulse:opts.onPulse||(()=>{})};
+ const letter=()=>{if(d.symbols){d.text+=MORSE[d.symbols]||"#";d.symbols="";}};
+ d.feed=(t,on)=>{
+  if(d.since===null){d.since=t;d.state=on;return;}
+  if(on!==d.state){
+   const dur=t-d.since;
+   if(d.state){ // ON endet
+    const s=dur<2*d.T?".":"-";d.symbols+=s;d.onPulse({kind:s,dur});
+   }else{       // OFF endet, neues ON beginnt
+    if(d.wordPending&&d.text&&!d.text.endsWith(" "))d.text+=" ";
+    d.wordPending=false;
+   }
+   d.state=on;d.since=t;
+  }else if(!on&&d.since!==null){ // Pausen-Timeout
+   const dur=t-d.since;
+   if(dur>=2*d.T)letter();
+   if(dur>=5*d.T&&d.text)d.wordPending=true;
+  }
+ };
+ d.reset=()=>{d.symbols="";d.text="";d.wordPending=false;};
+ return d;
+}
+</script>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const vid=$("vid"),ov=$("ov"),tr=$("tr"),cam=$("cam");
+const work=document.createElement("canvas"),wctx=work.getContext("2d",{willReadFrequently:true});
+let stream=null,running=false,roi={x:.5,y:.5},samples=[],frames=[],dots=[],dashes=[];
+let curOn=false,pendOn=null,pendT=0;
+
+const fmt=n=>Math.round(n)+" ms";
+const unit=()=>+$("unit").value;
+const dec=makeDecoder({T:unit(),onPulse:p=>{
+ (p.kind==="."?dots:dashes).push(p.dur);if(dots.length>20)dots.shift();if(dashes.length>20)dashes.shift();
+ const avg=a=>a.length?fmt(a.reduce((x,y)=>x+y,0)/a.length):"–";
+ $("sDot").textContent=avg(dots);$("sDash").textContent=avg(dashes);
+ const l=$("log");const line=document.createElement("div");
+ line.textContent=(p.kind==="."?"Punkt ":"Strich")+"  "+fmt(p.dur)+"  ("+(p.dur/dec.T).toFixed(1)+" E)";
+ l.prepend(line);while(l.children.length>60)l.lastChild.remove();
+}});
+
+// Einstellungen merken
+const KEYS=["unit","roi","thr"];
+try{const s=JSON.parse(localStorage.getItem("morseLED")||"{}");KEYS.forEach(k=>{if(s[k]!=null)$(k).value=s[k]});
+ if(s.auto===false)$("auto").checked=false;if(s.inv)$("inv").checked=true;if(s.roiPos)roi=s.roiPos;}catch(e){}
+const save=()=>{try{const s={auto:$("auto").checked,inv:$("inv").checked,roiPos:roi};KEYS.forEach(k=>s[k]=+$(k).value);localStorage.setItem("morseLED",JSON.stringify(s))}catch(e){}};
+const syncUI=()=>{$("unitV").textContent=unit()+" ms";$("roiV").textContent=$("roi").value+" px";$("thrV").textContent=$("thr").value;$("thr").disabled=$("auto").checked;dec.T=unit();save();};
+["unit","roi","thr","auto","inv"].forEach(k=>$(k).addEventListener("input",syncUI));syncUI();
+
+$("tab").innerHTML=Object.entries(MORSE).map(([k,v])=>"<tr><td>"+v.replace(/</g,"&lt;")+"</td><td>"+k.replace(/-/g,"–").replace(/\./g,"·")+"</td></tr>").join("");
+
+async function listDevices(){
+ try{const d=(await navigator.mediaDevices.enumerateDevices()).filter(x=>x.kind==="videoinput");
+  const sel=$("dev"),cur=sel.value;
+  sel.innerHTML='<option value="">Standardkamera</option>'+d.map((x,i)=>'<option value="'+x.deviceId.replace(/"/g,"")+'"></option>').join("");
+  d.forEach((x,i)=>sel.options[i+1].textContent=x.label||("Kamera "+(i+1)));sel.value=cur;}catch(e){}
+}
+async function start(){
+ $("msg").textContent="";
+ if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){
+  $("msg").innerHTML='<span class="err">Kein Kamerazugriff möglich.</span> Die Seite muss über https:// oder http://localhost geöffnet werden (oder lokal als Datei in Chrome/Edge).';return;}
+ stop();
+ const id=$("dev").value;
+ const c={audio:false,video:id?{deviceId:{exact:id},frameRate:{ideal:60}}:{facingMode:{ideal:"environment"},frameRate:{ideal:60},width:{ideal:1280}}};
+ try{stream=await navigator.mediaDevices.getUserMedia(c);}catch(e){$("msg").innerHTML='<span class="err">Kamera verweigert oder nicht gefunden:</span> '+String(e.message||e.name).replace(/</g,"&lt;");return;}
+ vid.srcObject=stream;await vid.play();running=true;$("hint").hidden=true;
+ $("start").disabled=true;$("stop").disabled=false;$("find").disabled=false;
+ listDevices();loop();
+}
+function stop(){running=false;if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;
+ $("hint").hidden=false;$("start").disabled=false;$("stop").disabled=true;$("find").disabled=true;}
+$("start").onclick=start;$("stop").onclick=stop;
+$("dev").onchange=()=>{if(running)start();};
+
+// Bildposition -> Videokoordinaten (object-fit: contain berücksichtigen)
+function geom(){const r=cam.getBoundingClientRect(),vw=vid.videoWidth||4,vh=vid.videoHeight||3;
+ const s=Math.min(r.width/vw,r.height/vh);return{r,s,ox:(r.width-vw*s)/2,oy:(r.height-vh*s)/2,vw,vh};}
+cam.addEventListener("pointerdown",e=>{if(!running)return;const g=geom();
+ const x=(e.clientX-g.r.left-g.ox)/(g.vw*g.s),y=(e.clientY-g.r.top-g.oy)/(g.vh*g.s);
+ if(x>=0&&x<=1&&y>=0&&y<=1){roi={x,y};samples=[];save();}});
+
+$("find").onclick=()=>{const w=160,h=Math.round(160*vid.videoHeight/vid.videoWidth)||120;
+ work.width=w;work.height=h;wctx.drawImage(vid,0,0,w,h);const p=wctx.getImageData(0,0,w,h).data;
+ let best=-1,bi=0;for(let i=0;i<p.length;i+=4){const v=p[i]+p[i+1]+p[i+2];if(v>best){best=v;bi=i/4;}}
+ roi={x:((bi%w)+.5)/w,y:(Math.floor(bi/w)+.5)/h};samples=[];save();};
+
+function measure(){const vw=vid.videoWidth,vh=vid.videoHeight,s=+$("roi").value;
+ const sx=Math.max(0,Math.min(vw-s,Math.round(roi.x*vw-s/2))),sy=Math.max(0,Math.min(vh-s,Math.round(roi.y*vh-s/2)));
+ work.width=s;work.height=s;wctx.drawImage(vid,sx,sy,s,s,0,0,s,s);
+ const p=wctx.getImageData(0,0,s,s).data;let sum=0;
+ for(let i=0;i<p.length;i+=4)sum+=Math.max(p[i],p[i+1],p[i+2]); // max. Kanal: auch rote/grüne LEDs gut erkennbar
+ return sum/(p.length/4);}
+
+function threshold(t){
+ if(!$("auto").checked)return{thr:+$("thr").value,hyst:4,valid:true};
+ const win=Math.max(3000,12*unit());let lo=255,hi=0;
+ for(const s of samples)if(t-s.t<win){if(s.v<lo)lo=s.v;if(s.v>hi)hi=s.v;}
+ return{thr:(lo+hi)/2,hyst:(hi-lo)*.12,valid:hi-lo>12};
+}
+
+function step(t){
+ const v=measure();samples.push({t,v});while(samples.length&&t-samples[0].t>Math.max(9000,13*unit()))samples.shift();
+ frames.push(t);while(frames.length&&t-frames[0]>1000)frames.shift();
+ const th=threshold(t);let raw=curOn;
+ if(!th.valid)raw=false;else if(v>th.thr+th.hyst)raw=true;else if(v<th.thr-th.hyst)raw=false;
+ if($("inv").checked&&th.valid)raw=v<th.thr;
+ // Entprellen: Wechsel erst übernehmen, wenn er 25 % einer Einheit stabil ist; Zeitpunkt = erster Frame
+ if(raw!==curOn){if(pendOn!==raw){pendOn=raw;pendT=t;}if(t-pendT>=.25*unit()){curOn=raw;pendOn=null;dec.feed(pendT,curOn);}}
+ else{pendOn=null;dec.feed(t,curOn);}
+ samples[samples.length-1].on=curOn;samples[samples.length-1].thr=th.thr;
+ $("dot").classList.toggle("on",curOn);
+ $("sym").textContent=dec.symbols.replace(/-/g,"–").replace(/\./g,"·");
+ if($("out").textContent!==dec.text)$("out").textContent=dec.text;
+ $("sFps").textContent=frames.length;
+ drawOverlay();drawTrace(t);
+}
+function loop(){if(!running)return;
+ if("requestVideoFrameCallback" in vid)vid.requestVideoFrameCallback(()=>{if(running){if(vid.videoWidth)step(performance.now());loop();}});
+ else requestAnimationFrame(()=>{if(running){if(vid.videoWidth)step(performance.now());loop();}});}
+
+function fit(c){const r=c.getBoundingClientRect(),d=devicePixelRatio||1;
+ if(c.width!==Math.round(r.width*d)||c.height!==Math.round(r.height*d)){c.width=Math.round(r.width*d);c.height=Math.round(r.height*d);}
+ const x=c.getContext("2d");x.setTransform(d,0,0,d,0,0);return{x,W:r.width,H:r.height};}
+function drawOverlay(){const{x,W,H}=fit(ov),g=geom(),s=+$("roi").value*g.s;
+ x.clearRect(0,0,W,H);const cx=g.ox+roi.x*g.vw*g.s,cy=g.oy+roi.y*g.vh*g.s;
+ x.lineWidth=2;x.strokeStyle=curOn?"#e5332a":"#ffffff";x.strokeRect(cx-s/2,cy-s/2,s,s);
+ x.beginPath();x.moveTo(cx-s/2-10,cy);x.lineTo(cx-s/2-2,cy);x.moveTo(cx+s/2+2,cy);x.lineTo(cx+s/2+10,cy);
+ x.moveTo(cx,cy-s/2-10);x.lineTo(cx,cy-s/2-2);x.moveTo(cx,cy+s/2+2);x.lineTo(cx,cy+s/2+10);x.stroke();}
+function drawTrace(t){const{x,W,H}=fit(tr),span=8000,cs=getComputedStyle(document.body);
+ x.clearRect(0,0,W,H);const X=s=>W-(t-s.t)/span*W,Y=v=>H-6-(v/255)*(H-12);
+ x.fillStyle="rgba(229,51,42,.16)";
+ for(let i=1;i<samples.length;i++)if(samples[i].on)x.fillRect(X(samples[i-1]),0,X(samples[i])-X(samples[i-1])+.5,H);
+ x.strokeStyle=cs.color;x.lineWidth=1.5;x.beginPath();samples.forEach((s,i)=>i?x.lineTo(X(s),Y(s.v)):x.moveTo(X(s),Y(s.v)));x.stroke();
+ x.setLineDash([5,4]);x.strokeStyle="#e5332a";x.beginPath();samples.forEach((s,i)=>s.thr!=null&&(i?x.lineTo(X(s),Y(s.thr)):x.moveTo(X(s),Y(s.thr))));x.stroke();x.setLineDash([]);
+ // Raster: eine Markierung pro Zeiteinheit am unteren Rand
+ x.fillStyle=cs.color;x.globalAlpha=.35;for(let ms=0;ms<span;ms+=unit())x.fillRect(W-ms/span*W,H-4,1,4);x.globalAlpha=1;}
+
+$("clear").onclick=()=>{dec.reset();$("out").textContent="";$("log").textContent="";dots=[];dashes=[];$("sDot").textContent=$("sDash").textContent="–";};
+$("copy").onclick=async()=>{try{await navigator.clipboard.writeText(dec.text);$("copy").textContent="Kopiert";}catch(e){$("copy").textContent="Nicht möglich";}
+ setTimeout(()=>$("copy").textContent="Kopieren",1500);};
+window.addEventListener("resize",()=>{if(!running){fit(ov);fit(tr);}});
+}
+</script>
+</body>
+</html>
